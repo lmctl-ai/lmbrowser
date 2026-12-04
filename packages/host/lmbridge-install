@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+import { registry } from './registry.mjs'
+await registry('install')

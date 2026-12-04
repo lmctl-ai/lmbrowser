@@ -1,0 +1,68 @@
+id: maryland-case-search
+version: 1
+entry:
+  origin: https://casesearch.courts.state.md.us
+  start: human_granted_results
+  notes: The operator completes any disclaimer, CAPTCHA, and search in their own Chrome tab. Grant only the resulting tab.
+verification:
+  live_validated: false
+  verified_archived:
+    - Topic and scope of public Case Search, the access notice, and the FAQ's result and idle-session limits.
+    - Official clerk, MDEC, and Judiciary information channels.
+  needs_live_validation:
+    - Exact results URL, table selector, column names, and row structure.
+    - Pagination controls, URL behavior, and whether GET links work in the granted session.
+    - Detail link pattern, case identifier, and the parties and docket table mappings.
+  sources:
+    - https://web.archive.org/web/20260120123626/https://www.mdcourts.gov/casesearch2/faq
+    - https://web.archive.org/web/20251211094941/https://www.mdcourts.gov/casesearch2/notice
+    - https://web.archive.org/web/20261029225032/https://www.mdcourts.gov/reference/termsdisclaimer
+terms:
+  access: captcha_gated
+  notes:
+    - Review current terms and confirm permitted use with the Judiciary before any live automation. Completing the gate does not grant permission to automate.
+    - The archived FAQ describes a 500-record ceiling and roughly two minutes of inactivity. A capture is bounded by the results the site actually returned.
+    - Stop on a challenge or 403. Do not retry, replay the challenge, or infer missing or shielded entries.
+  official_channels:
+    - Clerk's office for additional case records, in person or in writing.
+    - MDEC for authorized e-filing and records associated with a matter.
+    - Judiciary Data Dashboards for aggregates and the public information request process for applicable records.
+    - Ask the Administrative Office of the Courts about approved access. The survey did not establish whether a public API or bulk feed exists.
+# Live entries below are placeholders. Their exact values were inferred or unavailable.
+result_list:
+  path_prefix: /casesearch/
+pagination:
+  rel: next
+detail_links:
+  path_prefix: /casesearch/
+  rel: item
+extraction:
+  case_id:
+    selector: 'main[data-case-id]'
+    attribute: data-case-id
+  cases:
+    table: '#results'
+    fields: {'Case Number': case_id, Party: party, Court: court, 'Case Type': case_type, 'Filing Date': filed_date, Status: status}
+  parties:
+    table: '#parties'
+    fields: {'Party Name': name, Role: role, Attorney: attorney}
+  docket:
+    table: '#docket'
+    fields: {'Event Code': event_code, Date: event_date, Comment: event_comment}
+# Candidate notice text and ceiling. Confirm these on the permitted live system.
+stop_notices:
+  cap: result set exceeds the limit of 500 records
+  expired: search session has expired
+  result_ceiling: 500
+config:
+  pace_ms: 0
+  max_pages: null
+  max_details: null
+fixture:
+  result_list:
+    path_prefix: /court/results-
+  pagination:
+    rel: next
+  detail_links:
+    path_prefix: /court/detail-
+    rel: item

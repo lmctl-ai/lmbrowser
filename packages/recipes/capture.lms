@@ -1,0 +1,92 @@
+// Invoked by run.py with a validated, per-run plan and a fresh capture directory.
+plan = read_json(ARGV[0]);
+dir = ARGV[1];
+entry_url = plan.start_url;
+results_prefix = plan.results_prefix;
+detail_prefix = plan.detail_prefix;
+page_rel = plan.page_rel;
+detail_rel = plan.detail_rel;
+page_cap = plan.max_pages;
+detail_cap = plan.max_details;
+cap_notice = plan.cap_notice;
+expiry_notice = plan.expiry_notice;
+set_env("LMBROWSER_CAPTURE_DIR", abs_path(dir));
+p = _lmcode_ cli="lmbrowser";
+fn check_notices(cap: string, expiry: string) -> void {
+  let body = str_lower(browser.html());
+  if (cap != "" && str_contains(body, cap)) {
+    browser.save("cap-notice.html");
+    browser.pause_for_human("Results capped");
+  }
+  if (expiry != "" && str_contains(body, expiry)) {
+    browser.save("expiry-notice.html");
+    browser.pause_for_human("Session expired");
+  }
+}
+fn in_scope(links: StrList, prefix: string) -> StrList {
+  let matching = str_list();
+  for (i in range(0, links.len())) {
+    let url = str_split(links.at(i), "#").at(0);
+    if (str_starts_with(url, prefix) && !matching.contains(url)) { matching.add(url); }
+  }
+  return matching;
+}
+let files = str_list();
+let kinds = str_list();
+let sources = str_list();
+let result_pages = str_list();
+let detail_pages = str_list();
+let tabs = browser.tabs();
+if (tabs.len() == 0) { browser.pause_for_human("Grant the results tab before starting"); }
+let page = tabs.at(0);
+if (page != ${entry_url}) { browser.pause_for_human("The selected results tab changed"); }
+while (page != "") {
+  if (result_pages.contains(page)) { browser.pause_for_human("Pagination cycle"); }
+  if (${page_cap} > 0 && result_pages.len() >= ${page_cap}) {
+    browser.pause_for_human("Configured results page cap reached");
+  }
+  if (result_pages.len() > 0) { browser.fetch(page); }
+  if (${cap_notice} != "" || ${expiry_notice} != "") { check_notices(${cap_notice}, ${expiry_notice}); }
+  result_pages.add(page);
+  let name = "results-" + str(result_pages.len()) + ".html";
+  browser.save(name);
+  files.add(name);
+  kinds.add("results");
+  sources.add(page);
+
+  let next_links = browser.links();
+  if (${page_rel} != "") { next_links = browser.links(${page_rel}); }
+  let next = in_scope(next_links, ${results_prefix});
+  if (next.len() > 1) { browser.pause_for_human("Ambiguous next-page links"); }
+  let raw_details = browser.links();
+  if (${detail_rel} != "") { raw_details = browser.links(${detail_rel}); }
+  let details = in_scope(raw_details, ${detail_prefix});
+  for (i in range(0, details.len())) {
+    let detail = details.at(i);
+    if (detail_pages.contains(detail)) { continue; }
+    if (${detail_cap} > 0 && detail_pages.len() >= ${detail_cap}) {
+      browser.pause_for_human("Configured case detail cap reached");
+    }
+    browser.fetch(detail);
+    if (${cap_notice} != "" || ${expiry_notice} != "") { check_notices(${cap_notice}, ${expiry_notice}); }
+    detail_pages.add(detail);
+    let filename = "detail-" + str(detail_pages.len()) + ".html";
+    browser.save(filename);
+    files.add(filename);
+    kinds.add("detail");
+    sources.add(detail);
+  }
+  page = "";
+  if (next.len() == 1) { page = next.at(0); }
+}
+$return.files = files;
+$return.kinds = kinds;
+$return.sources = sources;
+end _lmcode_
+r = run_lmcode(p);
+require(r.ok, "Browser capture stopped");
+manifest = [];
+for (i in range(len(r.result.data.files))) {
+  push(manifest, {data_trust: "untrusted_page_data", file: r.result.data.files[i], kind: r.result.data.kinds[i], source_url: r.result.data.sources[i]});
+}
+require(write_json(dir + "/pages.json", manifest), "Could not write capture manifest");

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://cognito-idp.us-east-1.amazonaws.com; base-uri 'none'; form-action 'none'">
+<title>LM Bridge control</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/browser/control.css">
+<script src="/auth-keepalive.js"></script>
+</head>
+<body>
+<main>
+  <h1>LM Bridge control tab</h1>
+  <p>Keep this tab open. Your AI host sends commands through this site; this tab runs them in <em>your</em> other tabs with the LM Bridge extension. Close it to switch off.</p>
+
+  <p id="message" role="status"></p>
+
+  <section id="signin" hidden>
+    <p>You are not signed in to lmctl.ai. <a id="signin-link" href="/console?mode=login&amp;return_to=%2Fbrowser">Sign in</a>, and this page carries on by itself.</p>
+  </section>
+
+  <section id="session" hidden>
+    <ul class="status">
+      <li>Signed in: <b id="who">?</b></li>
+      <li>Extension: <b id="ext" class="bad">not detected</b></li>
+      <li>Relay: <b id="rel" class="bad">disconnected</b></li>
+      <li>This browser: <b id="label">?</b></li>
+      <li>Driven by: <b id="driver" class="bad">no AI session yet</b></li>
+      <li>Jobs handled: <b id="count">0</b></li>
+    </ul>
+    <p><label>Browser name <input id="name" autocomplete="off" spellcheck="false" maxlength="64"></label>
+      <button id="connect" type="button">Reconnect</button>
+      <button id="toggle" type="button" hidden>Pause</button></p>
+    <pre id="log" aria-label="Recent jobs"></pre>
+  </section>
+</main>
+<script src="/browser/control.js"></script>
+</body>
+</html>

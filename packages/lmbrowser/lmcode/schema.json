@@ -1,0 +1,21 @@
+{
+  "dsl.schema": 2,
+  "name": "lmbrowser",
+  "types": {
+    "Browser": {
+      "methods": {
+        "tabs": [{"params": [], "returns": "StrList"}],
+        "html": [{"params": [], "returns": "string"}],
+        "links": [{"params": [], "returns": "StrList"}, {"params": ["string"], "returns": "StrList"}],
+        "fetch": [{"params": ["string"], "returns": "string"}],
+        "save": [{"params": ["string"], "returns": "void"}],
+        "render": [{"params": ["string"], "returns": "string"}, {"params": ["string", "string"], "returns": "string"}],
+        "download": [{"params": ["string", "string"], "returns": "void"}],
+        "postback": [{"params": ["string", "string"], "returns": "void"}],
+        "pause_for_human": [{"params": ["string"], "returns": "void"}]
+      }
+    }
+  },
+  "functions": {},
+  "context": {"browser": "Browser"}
+}

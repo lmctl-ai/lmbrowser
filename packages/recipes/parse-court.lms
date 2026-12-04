@@ -1,0 +1,150 @@
+// lmscript parse-court.lms PAGES_JSON INPUT_DIR OUTPUT_DIR
+// INPUT_DIR contains the HTML filenames named in PAGES_JSON.
+require(len(ARGV) == 3, "usage: parse-court.lms PAGES_JSON INPUT_DIR OUTPUT_DIR");
+
+fn extract(file, kind) {
+  p = _lmcode_ cli="lmhtml";
+  fn text(nodes: NodeList) -> StrList {
+    let values = str_list();
+    for (i in range(0, nodes.len())) {
+      values.add(nodes.at(i).text());
+    }
+    return values;
+  }
+  fn cells(rows: NodeList, widths: IntList) -> StrList {
+    let values = str_list();
+    for (i in range(0, rows.len())) {
+      let row = rows.at(i).select("td");
+      widths.add(row.len());
+      for (j in range(0, row.len())) {
+        values.add(row.at(j).text());
+      }
+    }
+    return values;
+  }
+  let doc = html.load(${file});
+  if (${kind} == "results") {
+    let rows = doc.select("#results > tbody > tr");
+    let widths = int_list();
+    let links = str_list();
+    for (i in range(0, rows.len())) {
+      let fields = rows.at(i).select("td");
+      let href = "";
+      if (fields.len() > 0) {
+        let anchors = fields.at(0).select("a[href]");
+        if (anchors.len() == 1) { href = anchors.at(0).attr("href"); }
+      }
+      links.add(href);
+    }
+    let next = doc.select("a[rel~=next][href]");
+    let next_href = "";
+    if (next.len() == 1) { next_href = next.at(0).attr("href"); }
+    $return.headers = text(doc.select("#results > thead > tr > th"));
+    $return.values = cells(rows, widths);
+    $return.widths = widths;
+    $return.detail_hrefs = links;
+    $return.next_href = next_href;
+    $return.next_count = next.len();
+  } else {
+    let meta = doc.select("main[data-case-id]");
+    let case_id = "";
+    if (meta.len() == 1) { case_id = meta.at(0).attr("data-case-id"); }
+    let party_widths = int_list();
+    let docket_widths = int_list();
+    $return.case_id = case_id;
+    $return.party_headers = text(doc.select("#parties > thead > tr > th"));
+    $return.party_values = cells(doc.select("#parties > tbody > tr"), party_widths);
+    $return.party_widths = party_widths;
+    $return.docket_headers = text(doc.select("#docket > thead > tr > th"));
+    $return.docket_values = cells(doc.select("#docket > tbody > tr"), docket_widths);
+    $return.docket_widths = docket_widths;
+  }
+end _lmcode_
+  r = run_lmcode(p);
+  require(r.ok, "lmhtml could not parse " + file + ": " + json_stringify(r));
+  return r.result;
+}
+
+fn clean(value) {
+  return join(split_regex(trim(value), "\\s+"), " ");
+}
+
+fn table(headers, values, widths, expected, label) {
+  require(len(headers) == len(expected), label + ": unexpected or missing table headers");
+  for (i in range(len(expected))) {
+    require(clean(headers[i]) == expected[i], label + ": unexpected table header " + headers[i]);
+  }
+  rows = [];
+  offset = 0;
+  for (width in widths) {
+    require(width == len(expected), label + ": unexpected row width");
+    row = [];
+    for (j in range(width)) {
+      push(row, clean(values[offset + j]));
+    }
+    offset = offset + width;
+    push(rows, row);
+  }
+  return rows;
+}
+
+fn write_table(path, columns, records) {
+  rows = [concat(columns, ["data_trust"])];
+  for (record in records) {
+    row = [];
+    for (column in columns) {
+      value = record[column];
+      if (regex_test(value, "^\\s*[=+@-]")) { value = "'" + value; }
+      push(row, value);
+    }
+    push(row, "untrusted_page_data");
+    push(rows, row);
+  }
+  require(write_csv(path, rows), "could not write " + path);
+}
+
+manifest = read_json(ARGV[0]);
+require(is_array(manifest) && len(manifest) > 0, "manifest must be a nonempty array");
+pages = [];
+cases = [];
+parties = [];
+docket = [];
+for (page in manifest) {
+  require(is_map(page) && contains(["results", "detail"], page.get("kind", "")), "invalid page kind");
+  file = page.get("file", "");
+  url = page.get("source_url", "");
+  require(is_string(file) && regex_test(file, "^[A-Za-z0-9][A-Za-z0-9._-]*\\.html$"), "expected a saved HTML filename");
+  require(is_string(url) && regex_test(url, "^https?://[^/\\s]+(/[^\\s]*)?$"), "expected an HTTP(S) source URL");
+  data = extract(ARGV[1] + "/" + file, page.kind);
+  if (page.kind == "results") {
+    rows = table(data.headers, data.values, data.widths,
+      ["Case Number", "Party", "Court", "Case Type", "Filing Date", "Status"], file);
+    require(data.next_count <= 1, file + ": ambiguous next link");
+    push(pages, {kind: page.kind, source_url: url, next_href: data.next_href, record_count: len(rows)});
+    for (i in range(len(rows))) {
+      row = rows[i];
+      require(row[0] != "", file + ": empty case ID");
+      push(cases, {case_id: row[0], caption: row[1], court: row[2], filed_date: row[4],
+        status: row[5], detail_href: data.detail_hrefs[i], source_url: url});
+    }
+  } else {
+    case_id = clean(data.case_id);
+    require(case_id != "", file + ": missing or ambiguous case ID");
+    party_rows = table(data.party_headers, data.party_values, data.party_widths, ["Party Name", "Role", "Attorney"], file + " parties");
+    docket_rows = table(data.docket_headers, data.docket_values, data.docket_widths, ["Event Code", "Date", "Comment"], file + " docket");
+    push(pages, {kind: page.kind, source_url: url, case_id: case_id});
+    for (row in party_rows) {
+      push(parties, {case_id: case_id, name: row[0], role: row[1], counsel: row[2], source_url: url});
+    }
+    for (row in docket_rows) {
+      push(docket, {case_id: case_id, entry_date: row[1], description: row[2], source_url: url});
+    }
+  }
+}
+
+output = ARGV[2] + "/";
+mkdir(ARGV[2]);
+require(write_json(output + "records.json", {data_trust: "untrusted_page_data", pages: pages, cases: cases, parties: parties, docket: docket}), "could not write records.json");
+write_table(output + "cases.csv", ["case_id", "caption", "court", "filed_date", "status", "detail_href", "source_url"], cases);
+write_table(output + "parties.csv", ["case_id", "name", "role", "counsel", "source_url"], parties);
+write_table(output + "docket.csv", ["case_id", "entry_date", "description", "source_url"], docket);

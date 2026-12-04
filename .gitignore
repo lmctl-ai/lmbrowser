@@ -1,0 +1,18 @@
+# upstream checkouts and toolchains (huge, reproducible; see BUILD.md)
+firefox/firefox-src/
+chromium/src/
+chromium/depot_tools/
+chromium/chrome-headless-shell-linux64/
+chromium/chrome-headless-shell-linux64.zip
+# logs and build output
+*.log
+dist/
+node_modules/
+# lmctl team files carry session ids
+*.lmctl
+# local scratch
+firefox/verify/
+chromium/dom.txt
+chromium/screenshot.png
+.claude/
+.opencode/

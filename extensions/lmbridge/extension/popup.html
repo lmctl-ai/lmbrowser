@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>LM Bridge</title><link rel="stylesheet" href="popup.css"></head>
+<body>
+  <h1>LM Bridge</h1>
+  <p id="status" role="status">Disconnected</p>
+  <p id="tab"></p>
+  <div class="actions">
+    <button id="connect" type="button">Connect</button>
+    <button id="grant" type="button" disabled>Grant this tab</button>
+    <button id="disconnect" type="button" disabled>Disconnect</button>
+  </div>
+  <label id="connection" hidden>Local client settings
+    <textarea id="settings" rows="3" readonly spellcheck="false"></textarea>
+  </label>
+  <script src="popup.js" type="module"></script>
+</body>
+</html>
