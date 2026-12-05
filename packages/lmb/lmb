@@ -27,7 +27,9 @@ def browsers():
         if not n.startswith('browser-'): continue
         s, e = call('POST', f'/v1/rpc/{n}?timeout_s=5', {'method': 'GET', 'path': '/status', 'headers': {'x-lmbrowser-client': 'lmb (probe)'}}, timeout=15)
         b = e.get('body') or {}
-        out.append({'name': n, 'online': s == 200 and bool(b.get('extension')), 'label': b.get('label')})
+        # last_poll_s: seconds since the control page last polled the relay (older relays have no status route: null). online needs a live answer from the page.
+        s2, st = call('GET', f'/v1/rpc/{n}/status', timeout=10)
+        out.append({'name': n, 'online': s == 200 and bool(b.get('extension')), 'label': b.get('label'), 'last_poll_s': st.get('age_s') if s2 == 200 else None})
     return out
 _name = None
 def rpc(path, body=None):

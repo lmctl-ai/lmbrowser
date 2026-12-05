@@ -25,9 +25,14 @@ const session = () => { const s = store.get(localStorage, SESSION_KEY); return s
 // ---------- sign-in (the site's own) ----------
 // authFetch renews the token and retries once on 401. A failed response says why: refused / none (the sign-in is over), unavailable
 // (Cognito cannot be reached now: wait, do not sign out), rejected (a freshly renewed token was refused too).
-async function api(path, options = {}) {
-  if (devKey) return fetch(path, { ...options, headers: { ...options.headers, Authorization: 'Bearer ' + devKey } });
-  const response = await globalThis.lmctlAuthKeepalive.authFetch(path, options);
+// Every call has a deadline: a fetch that hangs on a dead connection (PC sleep, Wi-Fi change, a frozen socket) never fails by itself, and one hung poll
+// stopped this page from claiming jobs for minutes while the relay still showed the browser online. The race also covers a token refresh that hangs.
+const API_TIMEOUT_MS = 20000, POLL_TIMEOUT_MS = 12000;      // the relay holds /next for 2 s
+const withDeadline = (promise, ms) => { let timer; return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('timed out after ' + ms / 1000 + ' s')), ms); })]).finally(() => clearTimeout(timer)); };
+async function api(path, options = {}, ms = API_TIMEOUT_MS) {
+  const withSignal = { ...options, signal: AbortSignal.timeout(ms) };
+  if (devKey) return withDeadline(fetch(path, { ...withSignal, headers: { ...options.headers, Authorization: 'Bearer ' + devKey } }), ms + 1000);
+  const response = await withDeadline(globalThis.lmctlAuthKeepalive.authFetch(path, withSignal), ms + 1000);
   if (response.status !== 401) return response;
   if (response.authOutcome === 'refused' || response.authOutcome === 'none') throw Error('expired');
   if (response.authOutcome === 'unavailable') throw Error('unavailable');
@@ -107,6 +112,22 @@ async function route({ method, path, body }, name) {
 
 // ---------- relay loop ----------
 let running = false, handled = 0, connected = null;
+// Liveness, shown on the page: the time of the last COMPLETED poll (the relay's own "online" comes only from these polls) and of the last job.
+let lastPollAt = 0, lastJobAt = 0;
+const ago = at => !at ? 'never' : Math.max(0, Math.round((Date.now() - at) / 1000)) + ' s ago';
+const showLiveness = () => { if (!$('poll')) return; $('poll').textContent = ago(lastPollAt); $('poll').className = lastPollAt && Date.now() - lastPollAt < 15000 ? 'ok' : 'bad'; $('job').textContent = ago(lastJobAt); };
+setInterval(showLiveness, 1000);
+// A poll that resumes after a long gap means the tab was frozen or throttled, or the network was down: say so, here and in the log.
+function notePoll() {
+  const now = Date.now(), gap = lastPollAt ? now - lastPollAt : 0;
+  lastPollAt = now;
+  if (gap > 15000) { const text = 'Polling resumed after a ' + Math.round(gap / 1000) + ' s gap (the tab was frozen or throttled, or the network was down).'; log(text); say(text); }
+  showLiveness();
+}
+// Chrome freezes and discards background tabs; a page holding a Web Lock is not frozen. The lock is held for the life of the page and does nothing else.
+try { navigator.locks?.request('lmbridge-control-keepalive', () => new Promise(() => {})); } catch { /* not available: the gap notice still tells */ }
+document.addEventListener('freeze', () => log('tab frozen by the browser'));
+document.addEventListener('resume', () => log('tab resumed'));
 const setRelay = (text, good) => { $('rel').textContent = text; $('rel').className = good ? 'ok' : 'bad'; };
 const log = line => { const el = $('log'); el.textContent = (new Date().toLocaleTimeString() + ' ' + line + '\n' + el.textContent).slice(0, 6000); };
 const say = text => { $('message').textContent = text; };
@@ -133,8 +154,8 @@ async function loop(name) {
   while (running && connected === name) {
     const started = Date.now();
     try {
-      const response = await api(`/v1/rpc/${encodeURIComponent(name)}/next?wait_s=2`);
-      setRelay('connected (' + name + ')', true); failures = 0;
+      const response = await api(`/v1/rpc/${encodeURIComponent(name)}/next?wait_s=2`, {}, POLL_TIMEOUT_MS);
+      setRelay('connected (' + name + ')', true); failures = 0; notePoll();
       if (response.status === 404) { await claim(name); continue; }
       if (response.status !== 204) {
         if (!response.ok) throw Error('relay ' + response.status);
@@ -144,7 +165,7 @@ async function loop(name) {
         try { const result = await route(request, name); answer = { status: result.status === 404 && result.error ? 404 : 200, body: result }; }
         catch (error) { if (error.message === 'expired') throw error; answer = { status: 502, body: { ok: false, error: String(error.message) } }; }
         await api(`/v1/rpc/${encodeURIComponent(name)}/${id}/response`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(answer) });
-        $('count').textContent = ++handled; log(`${request.method} ${request.path} -> ${answer.status}`);
+        lastJobAt = Date.now(); $('count').textContent = ++handled; log(`${request.method} ${request.path} -> ${answer.status}`);
       }
       // The server holds /next for ~2 s, which paces the loop. Sleep ONLY when it answered instantly with nothing (a misbehaving hold): a timer in a hidden tab is
       // throttled by Chrome to about once a minute, so a routine sleep here made background control tabs slow to take jobs.

@@ -86,6 +86,7 @@ export function createRelay({ agentTtlMs = 60000, blobLifeMs = BLOB_LIFE_MS, req
       if (parts[1] !== 'rpc' || !parts[2]) return json(response, 404, { error: 'not_found' });
       const name = parts[2];
       owned(owner, name);
+      if (request.method === 'GET' && parts[3] === 'status' && parts.length === 4) { const at = seen.get(name); return json(response, 200, { online: Boolean(at) && Date.now() - at <= agentTtlMs, last_poll_at: at ?? null, age_s: at ? Math.round((Date.now() - at) / 1000) : null }); }
       if (request.method === 'POST' && parts.length === 3) {            // operator call
         const call = JSON.parse((await readBody(request, 256 * 1024)).toString() || '{}');
         if (!/^\/[^\s]*$/.test(String(call.path ?? '')) || !/^[A-Z]{3,7}$/.test(String(call.method ?? 'GET'))) return json(response, 400, { error: 'invalid_request' });
