@@ -9,3 +9,8 @@ button,input{font:inherit;padding:6px 12px}
 input{min-width:16rem}
 pre{max-height:260px;overflow:auto;padding:10px;background:rgba(127,127,127,.12);border-radius:6px;white-space:pre-wrap}
 #message:not(:empty){padding:8px 10px;border-radius:6px;background:rgba(127,127,127,.15)}
+
+#debugbox pre{max-height:320px;font:12px/1.4 ui-monospace,monospace}
+#cmd{min-width:70%}
+select{font:inherit;max-width:100%}
+#debugbox{border-top:1px solid rgba(127,127,127,.4);margin-top:1rem}

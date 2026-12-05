@@ -61,9 +61,26 @@ window.addEventListener('message', ({ source, origin, data }) => {
   if (data?.lmbridge === 'hello') { extensionId = data.id; $('ext').textContent = 'connected'; $('ext').className = 'ok'; }
   if (data?.lmbridge === 'res') pending.get(data.id)?.(data);
 });
-const ask = message => new Promise((resolve, reject) => {
-  const id = nextId++, timer = setTimeout(() => { pending.delete(id); reject(Error('extension did not answer (is LM Bridge installed and enabled?)')); }, 60000);
-  pending.set(id, reply => { clearTimeout(timer); pending.delete(id); resolve(reply); });
+// Debug trace: every exchange with the extension and the relay, in a ring buffer that is always kept (so an incident can be read afterwards) and shown when Debug is on.
+const TRACE_MAX = 300, TRACE_CLIP = 600;
+const traceLines = [];
+const clip = (value, n = TRACE_CLIP) => { let t; try { t = typeof value === 'string' ? value : JSON.stringify(value, (k, v) => (k === 'base64' || k === 'html') && typeof v === 'string' ? `<${k} ${v.length} chars>` : v); } catch { t = String(value); } return t.length > n ? t.slice(0, n) + `… (${t.length} chars)` : t; };
+const stamp = () => { const d = new Date(); return d.toLocaleTimeString([], { hour12: false }) + '.' + String(d.getMilliseconds()).padStart(3, '0'); };
+function trace(line) {
+  traceLines.push(stamp() + ' ' + line); if (traceLines.length > TRACE_MAX) traceLines.shift();
+  if ($('trace') && $('debug')?.checked) { const el = $('trace'); const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 20; el.textContent = traceLines.join('\n'); if (atEnd) el.scrollTop = el.scrollHeight; }
+}
+const ask = (message, who = 'job') => new Promise((resolve, reject) => {
+  const id = nextId++, began = performance.now(), timer = setTimeout(() => { pending.delete(id); trace(`ext #${id} TIMEOUT after 60 s (${who})`); reject(Error('extension did not answer (is LM Bridge installed and enabled?)')); }, 60000);
+  pending.set(id, reply => {
+    clearTimeout(timer); pending.delete(id);
+    trace(`ext #${id} <- ${Math.round(performance.now() - began)} ms ${clip(reply)}`);
+    // URL check (debug only): does the tab still have the URL the reply reports? A reply that disagrees with the tab is the stale-answer symptom.
+    if ($('debug')?.checked && who === 'job' && message.tabId != null && typeof reply.url === 'string' && message.op !== 'tabs')
+      ask({ op: 'tabs' }, 'check').then(t => { const tab = (t.tabs ?? []).find(x => x.id === message.tabId); if (tab && tab.url !== reply.url) trace(`ext #${id} URL DIFFERS: reply says ${reply.url} but tab ${message.tabId} is now ${tab.url}`); }).catch(() => {});
+    resolve(reply);
+  });
+  trace(`ext #${id} -> (${who}) ${clip(message)}`);
   window.postMessage({ lmbridge: 'req', id, message }, location.origin);
 });
 
@@ -114,6 +131,7 @@ async function route({ method, path, body }, name) {
 let running = false, handled = 0, connected = null;
 // Liveness, shown on the page: the time of the last COMPLETED poll (the relay's own "online" comes only from these polls) and of the last job.
 let lastPollAt = 0, lastJobAt = 0;
+const seenJobs = new Set();
 const ago = at => !at ? 'never' : Math.max(0, Math.round((Date.now() - at) / 1000)) + ' s ago';
 const showLiveness = () => { if (!$('poll')) return; $('poll').textContent = ago(lastPollAt); $('poll').className = lastPollAt && Date.now() - lastPollAt < 15000 ? 'ok' : 'bad'; $('job').textContent = ago(lastJobAt); };
 setInterval(showLiveness, 1000);
@@ -161,9 +179,13 @@ async function loop(name) {
         if (!response.ok) throw Error('relay ' + response.status);
         const { id, request } = await response.json();
         seenDriver(request);
+        if (seenJobs.has(id)) trace(`job ${id} DELIVERED AGAIN (duplicate): ${request.method} ${request.path}`);
+        seenJobs.add(id); if (seenJobs.size > 500) seenJobs.delete(seenJobs.values().next().value);
+        trace(`job ${id} <- relay ${request.method} ${request.path} ${clip(request.body, 300)} from ${request.headers?.['x-lmbrowser-client'] ?? '?'}`);
         let answer;
         try { const result = await route(request, name); answer = { status: result.status === 404 && result.error ? 404 : 200, body: result }; }
         catch (error) { if (error.message === 'expired') throw error; answer = { status: 502, body: { ok: false, error: String(error.message) } }; }
+        trace(`job ${id} -> relay ${answer.status} ${clip(answer.body, 300)}`);
         await api(`/v1/rpc/${encodeURIComponent(name)}/${id}/response`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(answer) });
         lastJobAt = Date.now(); $('count').textContent = ++handled; log(`${request.method} ${request.path} -> ${answer.status}`);
       }
@@ -190,6 +212,64 @@ async function connect() {
   running = true; connected = name; $('toggle').hidden = false; $('toggle').textContent = 'Pause';
   loop(name);
 }
+
+
+// ---------- debug: trace view and a console for the extension ----------
+const savedDebug = store.get(localStorage, 'lmbridge.debug.v1') === true || params.get('debug') === '1';
+if ($('debug')) { $('debug').checked = savedDebug; $('debugbox').hidden = !savedDebug; }
+$('debug')?.addEventListener('change', () => { store.set(localStorage, 'lmbridge.debug.v1', $('debug').checked); $('debugbox').hidden = !$('debug').checked; if ($('debug').checked) { $('trace').textContent = traceLines.join('\n'); $('trace').scrollTop = $('trace').scrollHeight; refreshTabs(); } });
+$('copytrace')?.addEventListener('click', () => navigator.clipboard?.writeText(traceLines.join('\n')).then(() => say('Trace copied.'), () => say('Could not copy; select the trace text instead.')));
+$('cleartrace')?.addEventListener('click', () => { traceLines.length = 0; $('trace').textContent = ''; });
+
+async function refreshTabs() {
+  try {
+    const reply = await ask({ op: 'tabs' }, 'console'), keep = $('tabsel').value;
+    $('tabsel').replaceChildren(...(reply.tabs ?? []).map(t => Object.assign(document.createElement('option'), { value: t.id, textContent: `${t.id}  ${String(t.title || '').slice(0, 40)}  ${t.url}` })));
+    if ([...$('tabsel').options].some(o => o.value === keep)) $('tabsel').value = keep;
+  } catch (error) { out('tabs: ' + error.message); }
+}
+const out = text => { const el = $('cout'); el.textContent = (text + '\n\n' + el.textContent).slice(0, 20000); };
+// One line, one extension message. A bare JSON object is sent as it is. "js EXPR" runs in the page of the chosen tab (when the extension build allows eval).
+function parseCommand(line, tabId) {
+  const t = line.trim(); if (!t) return null;
+  if (t.startsWith('{')) return JSON.parse(t);
+  const [verb, ...restWords] = t.split(/\s+/), rest = t.slice(verb.length).trim();
+  switch (verb) {
+    case 'tabs': return { op: 'tabs' };
+    case 'new': return { op: 'new', url: rest };
+    case 'goto': return { op: 'goto', tabId, url: rest };
+    case 'close': return { op: 'close', tabId };
+    case 'state': case 'links': return { op: verb, tabId };
+    case 'html': return { op: 'html', tabId, settleMs: 0 };
+    case 'js': case 'eval': return { op: 'eval', tabId, expr: rest };
+    case 'text': case 'query': case 'click': return { op: verb, tabId, selector: rest };
+    case 'wait': return rest === '--idle' || !rest ? { op: 'wait', tabId, idle: true } : { op: 'wait', tabId, selector: rest };
+    case 'press': return { op: 'press', tabId, key: restWords[0], selector: restWords.slice(1).join(' ') || undefined };
+    case 'fill': case 'select': { const [selector, value = ''] = rest.split(/\s*\|\s*/); return { op: verb, tabId, selector, value }; }
+    default: throw Error('commands: tabs | new URL | goto URL | close | state | links | html | text SEL | query SEL | click SEL | fill SEL | VALUE | select SEL | VALUE | press KEY [SEL] | wait [SEL|--idle] | js EXPR | {raw JSON message}. "text=Label" works as a selector.');
+  }
+}
+async function runConsole() {
+  const line = $('cmd').value; if (!line.trim()) return;
+  $('cmd').value = ''; cmdHistory.unshift(line); historyAt = -1;
+  const tabId = Number($('tabsel').value) || undefined;
+  try {
+    const message = parseCommand(line, tabId);
+    if (message.tabId == null && !['tabs', 'new'].includes(message.op)) throw Error('choose a tab first (Refresh tabs)');
+    const began = performance.now();
+    const { lmbridge: _l, id: _i, ...reply } = await ask(message, 'console');
+    out(`> ${line}\n< ${Math.round(performance.now() - began)} ms ` + clip(reply, 4000));
+    if (['goto', 'new', 'close'].includes(message.op)) refreshTabs();
+  } catch (error) { out('! ' + error.message); }
+}
+const cmdHistory = []; let historyAt = -1;
+$('run')?.addEventListener('click', runConsole);
+$('refreshtabs')?.addEventListener('click', refreshTabs);
+$('cmd')?.addEventListener('keydown', event => {
+  if (event.key === 'Enter') { event.preventDefault(); runConsole(); }
+  else if (event.key === 'ArrowUp' && cmdHistory.length) { historyAt = Math.min(historyAt + 1, cmdHistory.length - 1); $('cmd').value = cmdHistory[historyAt]; event.preventDefault(); }
+  else if (event.key === 'ArrowDown') { historyAt = Math.max(historyAt - 1, -1); $('cmd').value = historyAt < 0 ? '' : cmdHistory[historyAt]; event.preventDefault(); }
+});
 
 // ---------- page ----------
 function showSession() {

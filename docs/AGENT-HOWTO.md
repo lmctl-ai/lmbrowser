@@ -1,11 +1,11 @@
 # Driving the user's own Chrome (LM Bridge) - guide for an AI agent
 
-Get the tool: `lmb` is one python3 file with no dependencies (`packages/lmb/lmb` in github.com/lmctl-ai/lmbrowser, or https://lmctl.com/tools/lmbrowser/lmb.txt). Copy it to `~/.local/bin/lmb` and `chmod +x` it. It needs `lmctl login` on this machine, as the same lmctl.ai account the browser's control page is signed in to.
+Get the tool: `lmb` is one python3 file with no dependencies (`packages/lmb/lmb` in github.com/lmctlhq/lmbrowser). Copy it to `~/.local/bin/lmb` and `chmod +x` it. It needs `lmctl login` on this machine, as the same lmctl.ai account the browser's control page is signed in to.
 
 The user runs Chrome with the LM Bridge extension and keeps https://lmctl.ai/browser open in a tab. Your tool is `lmb` (python3, stdlib only, no node needed): it sends commands through https://lmctl.ai to that Chrome. The pages are loaded by the user's browser, so the user's own sign-ins and cookies apply, and the site sees an ordinary person. The control page shows "Driven by your-agent-name".
 
 ## Quick start
-    lmb browsers                         # who is online; if none, ask the user to open https://lmctl.ai/browser
+    lmb browsers                         # who is online (last_poll_s = seconds since the control page last polled); if none, ask the user to open https://lmctl.ai/browser
     lmb tabs                             # the tabs you may use: [{id, url, title}]
     lmb new "https://example.com/"       # opens a tab, prints {"tabId": N, "url", "title", "status"}
     lmb --tab N text                     # visible text of the page   (or: text "CSS selector")
@@ -34,3 +34,7 @@ Output is one JSON line. Set LMBROWSER_CLIENT=your-agent-name (optional) so the 
 - Text selectors: `click "text=Search"` matches the exact label. Tick a box or radio with `click`.
 - A hanging click on an ASP.NET button (`javascript:__doPostBack`): do not click twice; `wait --idle`, then read the page.
 - If `lmb` says the browser is offline, the control tab was closed or the PC slept: ask the user to reopen https://lmctl.ai/browser.
+
+`agent_offline` on a call means the control page was not polling when the call came (tab frozen, PC asleep, network down): the call did not run. Wait for `last_poll_s` in `lmb browsers` to fall under 15, then repeat it. The page shows Last poll and Last job, and says when polling resumes after a gap.
+
+Debugging the control page: tick "Debug" on https://lmctl.ai/browser (or add `?debug=1`). It shows a trace of every job and every message to and from the extension, flags `URL DIFFERS` (a reply whose URL is not the tab's current URL) and `DELIVERED AGAIN`, and has a console: pick a tab and type `state`, `text h1`, `click text=Sign in`, `goto URL`, `js document.title` or a raw JSON message.
