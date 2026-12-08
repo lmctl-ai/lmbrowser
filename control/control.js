@@ -168,11 +168,15 @@ async function claim(name) {
 }
 
 async function loop(name) {
-  let failures = 0;
+  let failures = 0, iterationEnd = 0;
   while (running && connected === name) {
     const started = Date.now();
+    // Say which kind of dropout it was: the page did not run between polls (frozen, throttled, PC asleep), or a request was slow (network, relay, sign-in).
+    const visibility = () => document.visibilityState ?? 'unknown';
+    if (iterationEnd && started - iterationEnd > 8000) log(`page did not run for ${Math.round((started - iterationEnd) / 1000)} s between polls (tab ${visibility()})`);
     try {
       const response = await api(`/v1/rpc/${encodeURIComponent(name)}/next?wait_s=2`, {}, POLL_TIMEOUT_MS);
+      if (Date.now() - started > 8000) log(`slow poll: the request took ${Math.round((Date.now() - started) / 1000)} s (tab ${visibility()})`);
       setRelay('connected (' + name + ')', true); failures = 0; notePoll();
       if (response.status === 404) { await claim(name); continue; }
       if (response.status !== 204) {
@@ -197,7 +201,7 @@ async function loop(name) {
       if (error.message.startsWith('The server rejected')) { running = false; connected = null; setRelay('rejected', false); say(error.message); return; }   // retrying will not help
       setRelay('disconnected', false); log('relay error: ' + error.message);     // a network blip or Cognito being unreachable: keep the session, back off, try again
       await sleep(Math.min(2000 * 2 ** failures++, 10000));
-    }
+    } finally { iterationEnd = Date.now(); }
   }
 }
 

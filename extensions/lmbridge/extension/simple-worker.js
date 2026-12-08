@@ -99,6 +99,28 @@ async function navigate(id, url) {
   }
 }
 
+// A click often starts a navigation that has not happened yet when click() returns, so answering at once reported the OLD page.
+// Watch the tab: if a load starts shortly after the click, wait for it, and answer with where the tab is then.
+async function clickAndSettle(id, options) {
+  let loading = false, loaded;
+  const finished = new Promise(resolve => { loaded = resolve; });
+  const onUpdate = (tabId, change) => {
+    if (tabId !== id) return;
+    if (change.status === 'loading') loading = true;
+    if (change.status === 'complete' && loading) loaded();
+  };
+  api.tabs.onUpdated.addListener(onUpdate);
+  try {
+    const result = await read(id, 'click', options);
+    for (let waited = 0; waited < 600 && !loading; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
+    let timer;
+    if (loading) await Promise.race([finished, new Promise(resolve => { timer = setTimeout(resolve, 15000); })]);
+    clearTimeout(timer);
+    const tab = await api.tabs.get(id).catch(() => null);          // the click may have closed the tab
+    return tab ? { ...result, url: tab.url, title: tab.title, navigated: loading || tab.url !== result.url } : { ...result, closed: true };
+  } finally { api.tabs.onUpdated.removeListener(onUpdate); }
+}
+
 // Binary responses (PDF, images, zip) come back as base64 in `base64`, with empty `text`.
 async function readBody(response) {
   const type = (response.headers.get('content-type') ?? '').toLowerCase();
@@ -264,7 +286,7 @@ async function dispatch(message) {
     let { selector, text } = message;
     if (selector?.startsWith('text=')) { text = selector.slice(5).trim(); selector = undefined; }
     if (typeof selector !== 'string' && typeof text !== 'string') throw Error('Expected selector or text');
-    return read(id, 'click', { selector, text });
+    return clickAndSettle(id, { selector, text });
   }
   // EVAL-BEGIN (stripped from the build when LMBRIDGE_EVAL=0, e.g. relay / store builds)
   if (op === 'eval') {
@@ -285,7 +307,16 @@ async function dispatch(message) {
     if (!http((await api.tabs.get(id)).url)) throw Error('Expected an HTTP(S) tab');
     const { op: _o, tabId: _t, ...options } = message;
     // ISOLATED world (the default): the page cannot tamper with our helpers, and store review is simpler. Only `eval` uses MAIN.
-    const [frame] = await api.scripting.executeScript({ target: { tabId: id }, args: [op, options], func: act, injectImmediately: true });
+    const run = () => api.scripting.executeScript({ target: { tabId: id }, args: [op, options], func: act, injectImmediately: true });
+    let frames;
+    for (let attempt = 1; ; attempt++) {
+      try { frames = await run(); break; }
+      catch (error) {   // only reading and waiting are repeated: the page navigated away under them
+        if (attempt >= 3 || !['wait', 'state', 'query', 'text', 'attr'].includes(op) || !/Frame with ID 0 was removed|frame was removed/i.test(error.message)) throw error;
+        await new Promise(resolve => setTimeout(resolve, 300));
+      }
+    }
+    const [frame] = frames;
     if (!frame?.result || frame.result.__error) throw Error(frame?.result?.__error ?? frame?.error?.message ?? 'Action failed');
     return frame.result;
   }
