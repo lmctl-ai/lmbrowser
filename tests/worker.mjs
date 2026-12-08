@@ -1,16 +1,17 @@
 // Drive simple-worker.js with a fake chrome API: a click that navigates late, one that does not, and a wait whose frame is removed once.
 import assert from 'node:assert/strict';
+const requests = new Map(); const leaves = () => requests.forEach((filter, f) => { if (filter.tabId === 7) f({ tabId: 7 }); });
 const listeners = { updated: new Set() }; let relayListener; const ev = () => ({ addListener() {}, removeListener() {} });
 const tab = { id: 7, url: 'https://a.test/', title: 'A', status: 'complete' }; let mode, frameErrors = 0;
 const emit = change => listeners.updated.forEach(f => f(7, change, tab));
 globalThis.chrome = {
-  webRequest: { onBeforeRequest: ev(), onHeadersReceived: ev() }, action: { setBadgeText() {} },
+  webRequest: { onBeforeRequest: { addListener: (f, filter) => requests.set(f, filter), removeListener: f => requests.delete(f) }, onHeadersReceived: ev() }, action: { setBadgeText() {} },
   storage: { local: { get: async () => ({ enabled: false }), set: async () => {} } },
   runtime: { id: 'x', getManifest: () => ({ content_scripts: [{ matches: ['https://lmctl.ai/browser*'] }] }), getURL: p => p, onStartup: ev(), onInstalled: ev(),
     onMessage: { addListener(f) { relayListener ??= f; } } },
   tabs: { onRemoved: ev(), get: async () => ({ ...tab }), onUpdated: { addListener: f => listeners.updated.add(f), removeListener: f => listeners.updated.delete(f) } },
   scripting: { executeScript: async ({ args }) => {
-    if (args[0] === 'click') { if (mode === 'navigates') { setTimeout(() => emit({ status: 'loading' }), 100); setTimeout(() => { tab.url = 'https://b.test/'; tab.title = 'B'; emit({ status: 'complete' }); }, 900); } return [{ result: { url: 'https://a.test/' } }]; }
+    if (args[0] === 'click') { if (mode === 'navigates') { setTimeout(leaves, 50); setTimeout(() => emit({ status: 'loading' }), 1500); setTimeout(() => { tab.url = 'https://b.test/'; tab.title = 'B'; emit({ status: 'complete' }); }, 1700); } return [{ result: { url: 'https://a.test/' } }]; }
     if (frameErrors++ === 0) throw Error('Frame with ID 0 was removed.');
     return [{ result: { ok: true } }];
   } },

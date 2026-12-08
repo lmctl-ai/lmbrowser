@@ -100,7 +100,8 @@ async function navigate(id, url) {
 }
 
 // A click often starts a navigation that has not happened yet when click() returns, so answering at once reported the OLD page.
-// Watch the tab: if a load starts shortly after the click, wait for it, and answer with where the tab is then.
+// Watch for the page request, which leaves at once (the tab only reports "loading" when the response arrives, which can take seconds),
+// then wait for the load to finish and answer with where the tab is then.
 async function clickAndSettle(id, options) {
   let loading = false, loaded;
   const finished = new Promise(resolve => { loaded = resolve; });
@@ -109,7 +110,9 @@ async function clickAndSettle(id, options) {
     if (change.status === 'loading') loading = true;
     if (change.status === 'complete' && loading) loaded();
   };
+  const onRequest = () => { loading = true; };
   api.tabs.onUpdated.addListener(onUpdate);
+  api.webRequest.onBeforeRequest.addListener(onRequest, { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'], tabId: id });
   try {
     const result = await read(id, 'click', options);
     for (let waited = 0; waited < 600 && !loading; waited += 50) await new Promise(resolve => setTimeout(resolve, 50));
@@ -118,7 +121,10 @@ async function clickAndSettle(id, options) {
     clearTimeout(timer);
     const tab = await api.tabs.get(id).catch(() => null);          // the click may have closed the tab
     return tab ? { ...result, url: tab.url, title: tab.title, navigated: loading || tab.url !== result.url } : { ...result, closed: true };
-  } finally { api.tabs.onUpdated.removeListener(onUpdate); }
+  } finally {
+    api.tabs.onUpdated.removeListener(onUpdate);
+    api.webRequest.onBeforeRequest.removeListener(onRequest);
+  }
 }
 
 // Binary responses (PDF, images, zip) come back as base64 in `base64`, with empty `text`.

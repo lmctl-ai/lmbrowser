@@ -4,7 +4,7 @@
 //   page -> { lmbridge: 'ping' }  ->  page <- { lmbridge: 'hello', id: <extension id> }
 //   page <- { lmbridge: 'res', id, ok, ...result }  and  { lmbridge: 'hello', id: <extension id> }
 const api = globalThis.browser ?? globalThis.chrome;
-const hello = () => window.postMessage({ lmbridge: 'hello', id: api.runtime.id }, location.origin);
+const hello = () => window.postMessage({ lmbridge: 'hello', id: api.runtime.id, version: api.runtime.getManifest().version }, location.origin);
 window.addEventListener('message', async ({ source, origin, data }) => {
   if (source !== window || origin !== location.origin) return;
   if (data?.lmbridge === 'ping') return hello();          // the page asks, because this script runs before the page's own
