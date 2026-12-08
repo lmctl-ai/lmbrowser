@@ -11,4 +11,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node tests/run.mjs --packages-only
+      - run: node tests/run.mjs

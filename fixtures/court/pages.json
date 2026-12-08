@@ -1,8 +1,0 @@
-[
-  {"kind":"results","file":"results-1.html","source_url":"http://127.0.0.1:8765/court/results-1.html?company=SYNTHETIC"},
-  {"kind":"detail","file":"detail-1.html","source_url":"http://127.0.0.1:8765/court/detail-1.html"},
-  {"kind":"results","file":"results-2.html","source_url":"http://127.0.0.1:8765/court/results-2.html?company=SYNTHETIC&page=2"},
-  {"kind":"detail","file":"detail-2.html","source_url":"http://127.0.0.1:8765/court/detail-2.html"},
-  {"kind":"results","file":"results-3.html","source_url":"http://127.0.0.1:8765/court/results-3.html?company=SYNTHETIC&page=3"},
-  {"kind":"detail","file":"detail-3.html","source_url":"http://127.0.0.1:8765/court/detail-3.html"}
-]

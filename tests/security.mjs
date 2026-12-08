@@ -7,7 +7,6 @@ import { fileURLToPath } from 'node:url'
 import { endianness, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { trustedDirectory } from '../packages/host/directory.mjs'
-import { bridgeClient } from '../packages/lmbrowser/bridge.mjs'
 
 const root = await mkdtemp(join(tmpdir(), 'lmbridge-security-'))
 try {
@@ -23,9 +22,6 @@ try {
 } finally {
   await rm(root, { force: true, recursive: true })
 }
-
-const request = bridgeClient({ LMBRIDGE_URL: 'http://127.0.0.1:54321', LMBRIDGE_TOKEN: 'a'.repeat(64) })
-await assert.rejects(request('//127.0.0.1:54322/status'), /Invalid bridge endpoint/)
 
 const host = spawn(process.execPath, [fileURLToPath(new URL('../packages/host/host.mjs', import.meta.url)), '--strict'])
 const exited = once(host, 'exit')

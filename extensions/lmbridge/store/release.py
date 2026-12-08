@@ -23,7 +23,7 @@ shared = [root / "package.json", extension / "identity.mjs", extension / "chromi
 host = [path for path in (root / "packages/host").iterdir() if path.is_file()]
 bundle("lmbridge-linux.zip", shared + host, (store / "QUICKSTART.md").read_text())
 fixture = root / "fixtures"
-source = shared + host + [fixture / "server.mjs", fixture / "store-demo.html", *sorted((fixture / "court").glob("*.html"))] + [extension / "build.mjs", *sorted((extension / "extension").iterdir())]
+source = shared + host + [fixture / "server.mjs", fixture / "store-demo.html"] + [extension / "build.mjs", *sorted((extension / "extension").iterdir())]
 bundle("lmbridge-review-source.zip", source, """Build from this directory on Linux with Node.js 24 or newer:
 node extensions/lmbridge/build.mjs --chrome-store --edge-store
 The unsigned Firefox submission is extensions/lmbridge/dist/lmbridge-firefox.xpi.

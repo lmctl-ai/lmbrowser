@@ -1,0 +1,26 @@
+// Drive simple-worker.js with a fake chrome API: a click that navigates late, one that does not, and a wait whose frame is removed once.
+import assert from 'node:assert/strict';
+const listeners = { updated: new Set() }; let relayListener; const ev = () => ({ addListener() {}, removeListener() {} });
+const tab = { id: 7, url: 'https://a.test/', title: 'A', status: 'complete' }; let mode, frameErrors = 0;
+const emit = change => listeners.updated.forEach(f => f(7, change, tab));
+globalThis.chrome = {
+  webRequest: { onBeforeRequest: ev(), onHeadersReceived: ev() }, action: { setBadgeText() {} },
+  storage: { local: { get: async () => ({ enabled: false }), set: async () => {} } },
+  runtime: { id: 'x', getManifest: () => ({ content_scripts: [{ matches: ['https://lmctl.ai/browser*'] }] }), getURL: p => p, onStartup: ev(), onInstalled: ev(),
+    onMessage: { addListener(f) { relayListener ??= f; } } },
+  tabs: { onRemoved: ev(), get: async () => ({ ...tab }), onUpdated: { addListener: f => listeners.updated.add(f), removeListener: f => listeners.updated.delete(f) } },
+  scripting: { executeScript: async ({ args }) => {
+    if (args[0] === 'click') { if (mode === 'navigates') { setTimeout(() => emit({ status: 'loading' }), 100); setTimeout(() => { tab.url = 'https://b.test/'; tab.title = 'B'; emit({ status: 'complete' }); }, 900); } return [{ result: { url: 'https://a.test/' } }]; }
+    if (frameErrors++ === 0) throw Error('Frame with ID 0 was removed.');
+    return [{ result: { ok: true } }];
+  } },
+};
+await import('../extensions/lmbridge/extension/simple-worker.js');
+const ask = message => new Promise(r => relayListener({ lmbridgeRelay: true, message }, { id: 'x', tab: {}, url: 'https://lmctl.ai/browser' }, r));
+mode = 'navigates'; let r = await ask({ op: 'click', tabId: 7, selector: 'a' }); assert.deepEqual([r.ok, r.url, r.navigated], [true, 'https://b.test/', true]);
+mode = 'stays'; tab.url = 'https://a.test/'; const t = Date.now(); r = await ask({ op: 'click', tabId: 7, selector: 'button' }); assert.deepEqual([r.url, r.navigated], ['https://a.test/', false]); assert.ok(Date.now() - t < 1500);
+r = await ask({ op: 'wait', tabId: 7, idle: true }); assert.equal(r.ok, true); assert.equal(frameErrors, 2);
+frameErrors = 0; r = await ask({ op: 'fill', tabId: 7, selector: 'i', value: 'v' }); assert.equal(r.ok, false);
+assert.equal(listeners.updated.size, 0);
+console.log('click and wait tests pass');
+process.exit(0);

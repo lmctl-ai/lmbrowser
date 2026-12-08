@@ -1,7 +1,7 @@
 # LM Bridge packages
 
 One MV3 extension source and one Node.js Native Messaging host for desktop
-Chrome, Firefox, and Edge. The host exposes a local REST API for clients such as the lmbrowser bridge backend.
+Chrome, Firefox, and Edge. The host exposes a local REST API for local clients.
 
 ## Default unpacked build
 
@@ -91,10 +91,6 @@ foreign registrations.
    from the popup in a local shell and run
    `curl -fsS -H "Authorization: Bearer $LMBRIDGE_TOKEN" "$LMBRIDGE_URL/tabs"`.
    Verify the fixture URL, disconnect, and confirm the listener closes.
-4. For the automated headed fixture suite with Xvfb and xdotool, run
-   `LMBRIDGE_TEST_EDGE=/absolute/path/to/microsoft-edge npm test -- --edge`.
-   The default executable is `microsoft-edge` on PATH.
-
 Microsoft documents the per-user directory and store-specific extension IDs. [Edge native messaging](https://learn.microsoft.com/en-us/microsoft-edge/extensions/developer-guide/native-messaging)
 
 ### Native Messaging locations

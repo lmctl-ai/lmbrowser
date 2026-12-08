@@ -34,7 +34,7 @@ redirect pauses if the destination cannot be checked against the grant.
 
 ```mermaid
 flowchart LR
-  C["Local lmbrowser or recipe"] -->|"Authenticated loopback REST"| H["Node host"]
+  C["Local client"] -->|"Authenticated loopback REST"| H["Node host"]
   H <-->|"Native Messaging"| T["Extension transport adapter"]
   T <-->|"Request and reply"| W["Extension worker"]
   W -->|"Browser-issued access and popup grant"| P["Granted tab"]
@@ -64,12 +64,7 @@ Firefox uses a Manifest V3 module background script in an event page, which open
 
 ## Clients
 
-The lmbrowser bridge backend consumes this loopback API. CLI and LMCode
-operations share that client. CDP and BiDi are direct-browser transports for
-local testing and explicitly selected headless work. The low-level CLI verbs
-in those modes are development tools. The LMCode capture host and recipe
-runner enforce capture authorization and stop semantics. Recipes build an
-LMCode capture, then give only saved files and provenance to lmhtml.
+Any local program can consume this loopback API. The `lmctl browser` command, which is not part of this repository, reaches the default build through the lmctl.ai control page instead.
 
 ## Future transport
 
