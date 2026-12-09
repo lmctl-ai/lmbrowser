@@ -240,6 +240,12 @@ async function act(op, o) {
   if (op === 'attr') return { value: need(o.selector).getAttribute(o.name) };
   if (op === 'fill') {
     const el = need(o.selector); el.focus();
+    if (el.isContentEditable) {   // rich-text boxes (chat sites, editors) have no value setter: replace their content as typed text, which their editors observe
+      const selection = getSelection(), range = document.createRange();
+      range.selectNodeContents(el); selection.removeAllRanges(); selection.addRange(range);
+      if (!document.execCommand('insertText', false, String(o.value))) throw Error('This editor refused the text');
+      return { ok: true, typed: true, text: (el.innerText || '').slice(0, 80) };
+    }
     const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
     (Object.getOwnPropertyDescriptor(proto, 'value')?.set ?? ((v) => { el.value = v; })).call(el, String(o.value));
     fire(el, 'input'); fire(el, 'change'); return { ok: true };
