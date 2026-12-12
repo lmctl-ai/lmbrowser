@@ -9,6 +9,8 @@ repo: lmctl-ai/lmbrowser
 depends_on: url:lmctl.ai/browser # Hosts the signed-in control page used by the extension.
 ```
 
+Read [the durable memory index](durable-memory/index.md) first, then open the chapters relevant to the task.
+
 ## Layout
 
 - `extensions/lmbridge`: extension source and build (Chrome ZIP, Firefox XPI, Edge ZIP).
