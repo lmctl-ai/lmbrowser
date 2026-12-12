@@ -2,6 +2,13 @@
 
 lmbrowser is LM Bridge, a browser extension that lets a trusted client read and drive the HTTP(S) tabs of the user's own signed-in browser. The repo holds the extension source, build, tests, native messaging host and store material (MIT).
 
+## Relationships
+
+```repo-map
+repo: lmctl-ai/lmbrowser
+depends_on: url:lmctl.ai/browser # Hosts the signed-in control page used by the extension.
+```
+
 ## Layout
 
 - `extensions/lmbridge`: extension source and build (Chrome ZIP, Firefox XPI, Edge ZIP).
