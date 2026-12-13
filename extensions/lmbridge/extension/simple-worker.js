@@ -240,6 +240,14 @@ async function act(op, o) {
   if (op === 'attr') return { value: need(o.selector).getAttribute(o.name) };
   if (op === 'fill') {
     const el = need(o.selector); el.focus();
+    if (el.closest('.xterm')) {   // web terminals (xterm.js: AWS Session Manager, cloud shells) read typed input, not the hidden box's value
+      for (const [i, line] of String(o.value).split(/\r\n|\r|\n/).entries()) {
+        if (i) for (const type of ['keydown', 'keyup']) el.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+        el.value = '';
+        if (line && !document.execCommand('insertText', false, line)) throw Error('This terminal refused the text');
+      }
+      return { ok: true, typed: true, terminal: true };
+    }
     if (el.isContentEditable) {   // rich-text boxes (chat sites, editors) have no value setter: replace their content as typed text, which their editors observe
       const selection = getSelection(), range = document.createRange();
       range.selectNodeContents(el); selection.removeAllRanges(); selection.addRange(range);
@@ -258,9 +266,16 @@ async function act(op, o) {
   if (op === 'check') { const el = need(o.selector), want = o.checked !== false; if (el.checked !== want) el.click(); return { ok: true, checked: el.checked }; }
   if (op === 'press') {
     const el = o.selector ? need(o.selector) : document.activeElement ?? document.body; el.focus?.();
-    const init = { key: o.key, code: o.key.length === 1 ? 'Key' + o.key.toUpperCase() : o.key, bubbles: true, cancelable: true };
-    el.dispatchEvent(new KeyboardEvent('keydown', init)); el.dispatchEvent(new KeyboardEvent('keypress', init)); el.dispatchEvent(new KeyboardEvent('keyup', init));
-    if (o.key === 'Enter') { const f = el.form; if (f) (f.requestSubmit ? f.requestSubmit() : f.submit()); }
+    // "Enter", "a", "Control+C", "Shift+Tab". Pages that read keyCode (terminals, older widgets) ignore an event without it.
+    const parts = o.key.length > 1 ? o.key.split('+') : [o.key], key = parts.pop() || '+', mods = parts.map(m => m.toLowerCase());
+    const codes = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ' ': 32, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, PageUp: 33, PageDown: 34 };
+    const keyCode = codes[key] ?? (/^[a-z0-9]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0);
+    const init = { key, code: /^[a-z]$/i.test(key) ? 'Key' + key.toUpperCase() : key === ' ' ? 'Space' : key, keyCode, which: keyCode, bubbles: true, cancelable: true,
+      ctrlKey: mods.includes('control') || mods.includes('ctrl'), shiftKey: mods.includes('shift'), altKey: mods.includes('alt'), metaKey: mods.includes('meta') };
+    const unhandled = el.dispatchEvent(new KeyboardEvent('keydown', init));   // as a real browser: a handled keydown has no keypress and no submit
+    if (unhandled) el.dispatchEvent(new KeyboardEvent('keypress', init));
+    el.dispatchEvent(new KeyboardEvent('keyup', init));
+    if (unhandled && key === 'Enter') { const f = el.form; if (f) (f.requestSubmit ? f.requestSubmit() : f.submit()); }
     return { ok: true };
   }
   if (op === 'postback') {
