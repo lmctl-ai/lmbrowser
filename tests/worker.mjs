@@ -4,12 +4,14 @@ const requests = new Map(); const leaves = () => requests.forEach((filter, f) =>
 const listeners = { updated: new Set() }; let relayListener; const ev = () => ({ addListener() {}, removeListener() {} });
 const tab = { id: 7, url: 'https://a.test/', title: 'A', status: 'complete' }; let mode, frameErrors = 0;
 const emit = change => listeners.updated.forEach(f => f(7, change, tab));
+let winState = 'minimized'; const shown = [];
 globalThis.chrome = {
   webRequest: { onBeforeRequest: { addListener: (f, filter) => requests.set(f, filter), removeListener: f => requests.delete(f) }, onHeadersReceived: ev() }, action: { setBadgeText() {} },
   storage: { local: { get: async () => ({ enabled: false }), set: async () => {} } },
   runtime: { id: 'x', getManifest: () => ({ content_scripts: [{ matches: ['https://lmctl.ai/browser*'] }] }), getURL: p => p, onStartup: ev(), onInstalled: ev(),
     onMessage: { addListener(f) { relayListener ??= f; } } },
-  tabs: { onRemoved: ev(), get: async () => ({ ...tab }), onUpdated: { addListener: f => listeners.updated.add(f), removeListener: f => listeners.updated.delete(f) } },
+  windows: { get: async () => ({ id: 1, state: winState }), update: async (_id, o) => { winState = o.state; return { id: 1, state: winState }; } },
+  tabs: { update: async (_id, o) => { shown.push(o); return { ...tab, windowId: 1 }; }, onRemoved: ev(), get: async () => ({ ...tab }), onUpdated: { addListener: f => listeners.updated.add(f), removeListener: f => listeners.updated.delete(f) } },
   scripting: { executeScript: async ({ args }) => {
     if (args[0] === 'click') { if (mode === 'navigates') { setTimeout(leaves, 50); setTimeout(() => emit({ status: 'loading' }), 1500); setTimeout(() => { tab.url = 'https://b.test/'; tab.title = 'B'; emit({ status: 'complete' }); }, 1700); } return [{ result: { url: 'https://a.test/' } }]; }
     if (frameErrors++ === 0) throw Error('Frame with ID 0 was removed.');
@@ -23,5 +25,8 @@ mode = 'stays'; tab.url = 'https://a.test/'; const t = Date.now(); r = await ask
 r = await ask({ op: 'wait', tabId: 7, idle: true }); assert.equal(r.ok, true); assert.equal(frameErrors, 2);
 frameErrors = 0; r = await ask({ op: 'fill', tabId: 7, selector: 'i', value: 'v' }); assert.equal(r.ok, false);
 assert.equal(listeners.updated.size, 0);
+r = await ask({ op: 'show', tabId: 7 }); assert.deepEqual([r.ok, r.active, r.window], [true, true, 'normal']); assert.deepEqual(shown.at(-1), { active: true });
+r = await ask({ op: 'maximize', tabId: 7 }); assert.deepEqual([r.ok, r.window], [true, 'maximized']);
+r = await ask({ op: 'show', tabId: 7 }); assert.equal(r.window, 'maximized');   // show never shrinks a window
 console.log('click and wait tests pass');
 process.exit(0);

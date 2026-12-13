@@ -24,6 +24,13 @@ The control page and the `lmctl browser` command are part of lmctl, not of this 
 through a content script that runs only on `https://lmctl.ai/browser*` (and the loopback development origins in `build.mjs`).
 Release builds include the `eval` operation; `LMBRIDGE_EVAL=0` builds without it.
 
+## If a page ignores input
+
+Chrome may not draw, or run in full, a page that is out of sight, so a click or a submit can return `ok` and do nothing
+(seen with a Gemini tab that was loaded in the background). Put the tab on screen with `show`, or `maximize`, and try
+again. The extension never does this by itself. It also types into web terminals (xterm.js): `fill` on the terminal's
+input types the text and a newline presses Enter; `press Control+C` interrupts.
+
 ## Build and test
 
 Node 24, no `npm install`.

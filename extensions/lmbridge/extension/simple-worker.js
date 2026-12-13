@@ -309,6 +309,15 @@ async function dispatch(message) {
     return read(id, 'html', { waitFor, settleMs });
   }
   if (op === 'links') return read(id, 'links');
+  // show: make the tab the one on screen in its window (a page that is out of sight may not draw, or act on a click).
+  // maximize: the same, with the window maximized. Both are only ever done when asked for.
+  if (op === 'show' || op === 'maximize') {
+    const tab = await api.tabs.update(id, { active: true });
+    let { state } = await api.windows.get(tab.windowId);
+    const want = op === 'maximize' ? 'maximized' : state === 'minimized' ? 'normal' : null;
+    if (want && want !== state) ({ state } = await api.windows.update(tab.windowId, { state: want }));
+    return { tabId: id, active: true, window: state };
+  }
   if (op === 'click') {
     let { selector, text } = message;
     if (selector?.startsWith('text=')) { text = selector.slice(5).trim(); selector = undefined; }
