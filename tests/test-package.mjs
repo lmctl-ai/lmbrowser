@@ -70,6 +70,15 @@ try {
   assert.deepEqual(decoded[0], decoded[2])
   assert.equal(JSON.parse(decoded[1].get('manifest.json')).browser_specific_settings.gecko.id, firefoxId)
   assert.deepEqual(JSON.parse(decoded[1].get('manifest.json')).browser_specific_settings.gecko.data_collection_permissions.required, ['browsingActivity', 'websiteContent', 'searchTerms'])
+  // The default flavor drives the browser through a content script on the control page. Firefox drops the whole script if a match has a port.
+  const relayDir = await mkdtemp(join(tmpdir(), 'lmbridge-relay-'))
+  try {
+    const plain = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('LMBRIDGE_')))
+    await run(process.execPath, [join(root, 'build.mjs'), '--output', relayDir], { env: plain })
+    const matches = async browser => JSON.parse(await readFile(join(relayDir, browser, 'manifest.json'))).content_scripts[0].matches
+    for (const browser of ['chrome', 'edge', 'firefox']) assert.ok((await matches(browser)).includes('https://lmctl.ai/browser*'), browser)
+    for (const match of await matches('firefox')) assert.doesNotMatch(match, /^[^/]+\/\/[^/]*:\d/)
+  } finally { await rm(relayDir, { recursive: true, force: true }) }
   try {
     await strictBuild('--chrome-store', '--edge-store')
     const store = unzipStored(await readFile(join(strictDir, packageNames[0])))

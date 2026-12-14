@@ -55,9 +55,18 @@ async function pageOperation(operation, options) {
   };
 }
 
+// Firefox reports a tab that has just started to navigate (a form submit) as loading with a non-web address: wait that out.
+async function webTab(id) {
+  let tab = await api.tabs.get(id);
+  for (let waited = 0; !http(tab.url) && tab.status === 'loading' && waited < 10000; waited += 100) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    tab = await api.tabs.get(id);
+  }
+  return tab;
+}
+
 async function read(id, op, options = {}) {
-  const tab = await api.tabs.get(id);
-  if (!http(tab.url)) throw Error('This operation requires an HTTP(S) tab');
+  if (!http((await webTab(id)).url)) throw Error('This operation requires an HTTP(S) tab');
   const [frame] = await api.scripting.executeScript({ target: { tabId: id }, injectImmediately: true, func: pageOperation, args: [op, options] });
   if (!frame?.result) throw Error(frame?.error?.message ?? 'Page did not return data');
   const result = frame.result;
@@ -79,7 +88,8 @@ async function navigate(id, url) {
   try {
     const loaded = new Promise((resolve, reject) => {
       onUpdate = (tabId, change, tab) => {
-        if (tabId === id && change.status === 'complete') resolve(tab);
+        // A new tab's own about:blank can finish after we start listening (Firefox): that is not the page asked for.
+        if (tabId === id && change.status === 'complete' && (tab.url !== 'about:blank' || url === 'about:blank')) resolve(tab);
       };
       onRemove = tabId => { if (tabId === id) reject(Error('Tab closed during navigation')); };
       api.tabs.onUpdated.addListener(onUpdate);
@@ -340,7 +350,7 @@ async function dispatch(message) {
   }
   // EVAL-END
   if (ACTIONS.includes(op)) {
-    if (!http((await api.tabs.get(id)).url)) throw Error('Expected an HTTP(S) tab');
+    if (!http((await webTab(id)).url)) throw Error('Expected an HTTP(S) tab');
     const { op: _o, tabId: _t, ...options } = message;
     // ISOLATED world (the default): the page cannot tamper with our helpers, and store review is simpler. Only `eval` uses MAIN.
     const run = () => api.scripting.executeScript({ target: { tabId: id }, args: [op, options], func: act, injectImmediately: true });

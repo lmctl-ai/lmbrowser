@@ -15,10 +15,17 @@ This repository is the extension: source, build, tests, native host and store ma
 
 ## Use it with lmctl.ai
 
-1. Download `lmbridge-chrome-<version>.zip` from the [latest release](../../releases/latest) and unzip it into a folder you will keep.
-2. In `chrome://extensions`, switch on **Developer mode**, choose **Load unpacked** and pick that folder. To update, replace the files and press **Reload**.
-3. Open <https://lmctl.ai/browser> in that browser, signed in, and keep the tab open. Closing it switches the browser off for your agents.
-4. On a machine where `lmctl login` has been run with the same account: `lmctl browser tabs` (see `lmctl browser --help`).
+1. Load the extension from the [latest release](../../releases/latest):
+   - **Chrome**: unzip `lmbridge-chrome-<version>.zip` into a folder you will keep. In `chrome://extensions`, switch on
+     **Developer mode**, choose **Load unpacked** and pick that folder.
+   - **Edge**: the same with `lmbridge-edge-<version>.zip`, in `edge://extensions`.
+   - **Firefox** (140 or newer): open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick
+     `lmbridge-firefox-<version>.xpi`. The package is not signed by Mozilla, so Firefox removes it when it restarts: load it again then.
+
+   To update, replace the files and press **Reload** (in Firefox, load the new file).
+2. Open <https://lmctl.ai/browser> in that browser, signed in, and keep the tab open (reload it if it was already open).
+   Closing it switches the browser off for your agents.
+3. On a machine where `lmctl login` has been run with the same account: `lmctl browser tabs` (see `lmctl browser --help`).
 
 The control page and the `lmctl browser` command are part of lmctl, not of this repository. The extension answers the control page
 through a content script that runs only on `https://lmctl.ai/browser*` (and the loopback development origins in `build.mjs`).
@@ -26,7 +33,7 @@ Release builds include the `eval` operation; `LMBRIDGE_EVAL=0` builds without it
 
 ## If a page ignores input
 
-Chrome may not draw, or run in full, a page that is out of sight, so a click or a submit can return `ok` and do nothing
+A browser may not draw, or run in full, a page that is out of sight, so a click or a submit can return `ok` and do nothing
 (seen with a Gemini tab that was loaded in the background). Put the tab on screen with `show`, or `maximize`, and try
 again. The extension never does this by itself. It also types into web terminals (xterm.js): `fill` on the terminal's
 input types the text and a newline presses Enter; `press Control+C` interrupts.
@@ -44,6 +51,9 @@ npm test          # package audit, native host checks, worker checks
 
 ```sh
 npm run build
-(cd extensions/lmbridge/dist/chrome && zip -qr -X ../../../../lmbridge-chrome-X.Y.Z.zip .)
-gh release create vX.Y.Z lmbridge-chrome-X.Y.Z.zip
+V=X.Y.Z; D=extensions/lmbridge/dist
+(cd $D/chrome && zip -qr -X ../../../../lmbridge-chrome-$V.zip .)
+(cd $D/edge && zip -qr -X ../../../../lmbridge-edge-$V.zip .)
+cp $D/lmbridge-firefox.xpi lmbridge-firefox-$V.xpi
+gh release create v$V lmbridge-chrome-$V.zip lmbridge-edge-$V.zip lmbridge-firefox-$V.xpi
 ```

@@ -19,6 +19,8 @@ const sourceNames = [...Object.values(icons), 'page.js', 'popup.css', 'popup.htm
 const strict = values.strict || values['chrome-store'] || values['edge-store'] || process.env.LMBRIDGE_STRICT === '1';
 const simpleExtras = ['relay-content.js'];
 const controlMatches = (process.env.LMBRIDGE_CONTROL_MATCHES ?? 'https://lmctl.ai/browser*,http://127.0.0.1:8790/*,http://localhost:8790/*').split(',');
+// Firefox rejects a port in a match pattern and then drops the whole content script, so the dev addresses (which have one) are left out of its package.
+const firefoxMatches = controlMatches.filter(match => !/^[^/]+\/\/[^/]*:\d+\//.test(match));
 const simpleFiles = { 'worker.js': 'simple-worker.js', 'popup.js': 'simple-popup.js', 'popup.html': 'simple-popup.html' };
 const names = strict ? sourceNames : [...sourceNames.filter(name => name !== 'page.js'), ...simpleExtras];
 // LMBRIDGE_EVAL=0 removes the raw-JavaScript `eval` operation from the package itself (not just disables it): use it for relay and store builds.
@@ -31,7 +33,7 @@ const files = await Promise.all(names.map(async name => {
 const common = {
   manifest_version: 3, incognito: 'not_allowed',
   name: 'LM Bridge',
-  version: '0.3.6', icons,
+  version: '0.3.7', icons,
   description: 'Share a tab you choose with a client on your Linux computer. Requires the LM Bridge companion host.',
   permissions: strict ? ['activeTab', 'scripting', 'nativeMessaging', 'webNavigation', 'declarativeNetRequest']
     : ['tabs', 'scripting', 'nativeMessaging', 'webRequest', 'storage'],
@@ -49,7 +51,8 @@ const targets = [
   ['chrome', 'lmbridge-chrome.zip', chromium(key)],
   ['edge', 'lmbridge-edge.zip', chromium(edgeKey)],
   ['firefox', 'lmbridge-firefox.xpi', {
-    ...common, background: { scripts: ['worker.js'], type: 'module' },
+    ...common, ...(!strict ? { content_scripts: common.content_scripts.map(entry => ({ ...entry, matches: firefoxMatches })) } : {}),
+    background: { scripts: ['worker.js'], type: 'module' },
     browser_specific_settings: { gecko: {
       id: firefoxId, strict_min_version: '140.0',
       data_collection_permissions: { required: ['browsingActivity', 'websiteContent', 'searchTerms'] },

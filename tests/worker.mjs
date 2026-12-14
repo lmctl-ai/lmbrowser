@@ -28,5 +28,13 @@ assert.equal(listeners.updated.size, 0);
 r = await ask({ op: 'show', tabId: 7 }); assert.deepEqual([r.ok, r.active, r.window], [true, true, 'normal']); assert.deepEqual(shown.at(-1), { active: true });
 r = await ask({ op: 'maximize', tabId: 7 }); assert.deepEqual([r.ok, r.window], [true, 'maximized']);
 r = await ask({ op: 'show', tabId: 7 }); assert.equal(r.window, 'maximized');   // show never shrinks a window
-console.log('click and wait tests pass');
+// Firefox: a tab that has just started to navigate is briefly "loading" with no web address.
+let blank = 2; const get = chrome.tabs.get;
+chrome.tabs.get = async () => blank-- > 0 ? { ...tab, url: 'about:blank', status: 'loading' } : get();
+r = await ask({ op: 'wait', tabId: 7, idle: true }); assert.equal(r.ok, true);
+// Firefox: a new tab's own about:blank can report "complete" after the navigation is being watched.
+chrome.tabs.get = get; chrome.tabs.create = async () => ({ id: 7 });
+chrome.tabs.update = async () => { listeners.updated.forEach(f => f(7, { status: 'complete' }, { ...tab, url: 'about:blank' })); setTimeout(() => { tab.url = 'https://c.test/'; emit({ status: 'complete' }); }, 50); };
+r = await ask({ op: 'new', url: 'https://c.test/' }); assert.deepEqual([r.ok, r.url], [true, 'https://c.test/']);
+console.log('click, wait and navigation tests pass');
 process.exit(0);
