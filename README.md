@@ -27,6 +27,8 @@ This repository is the extension: source, build, tests, native host and store ma
    Closing it switches the browser off for your agents.
 3. On a machine where `lmctl login` has been run with the same account: `lmctl browser tabs` (see `lmctl browser --help`).
 
+Inside an iframe, even one from another site: pass `frame` (part of the frame's URL) with `text`, `query`, `click`, `fill`, `select`, `press` or `wait`; `lmctl browser --tab ID --frame URLPART text`. Try it with `node fixtures/iframe-demo.mjs` (see the comment at its top).
+
 The control page and the `lmctl browser` command are part of lmctl, not of this repository. The extension answers the control page
 through a content script that runs only on `https://lmctl.ai/browser*` (and the loopback development origins in `build.mjs`).
 Release builds include the `eval` operation; `LMBRIDGE_EVAL=0` builds without it.

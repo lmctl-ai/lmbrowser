@@ -65,9 +65,22 @@ async function webTab(id) {
   return tab;
 }
 
+
+// Work inside an iframe: `frame` is part of the frame's URL (or "top" for the page itself). Frames of other sites are fine: the extension has
+// host access to every http(s) site, so no cross-site rule stops it. The frame is found by asking every frame of the tab for its URL.
+async function frameTarget(id, frame) {
+  if (frame === undefined || frame === null || frame === '' || frame === 'top') return { tabId: id };
+  if (typeof frame !== 'string') throw Error('Expected frame as part of the frame URL');
+  const found = await api.scripting.executeScript({ target: { tabId: id, allFrames: true }, injectImmediately: true, func: () => location.href });
+  const hit = found.find(item => item.frameId !== 0 && typeof item.result === 'string' && item.result.includes(frame));
+  if (!hit) throw Error('No frame has "' + frame + '" in its URL (frames: ' + found.filter(item => item.frameId !== 0).map(item => item.result).join(', ') + ')');
+  return { tabId: id, frameIds: [hit.frameId] };
+}
+
 async function read(id, op, options = {}) {
   if (!http((await webTab(id)).url)) throw Error('This operation requires an HTTP(S) tab');
-  const [frame] = await api.scripting.executeScript({ target: { tabId: id }, injectImmediately: true, func: pageOperation, args: [op, options] });
+  const { frame: wanted, ...rest } = options;
+  const [frame] = await api.scripting.executeScript({ target: await frameTarget(id, wanted), injectImmediately: true, func: pageOperation, args: [op, rest] });
   if (!frame?.result) throw Error(frame?.error?.message ?? 'Page did not return data');
   const result = frame.result;
   if (op !== 'html') return result;
@@ -329,10 +342,10 @@ async function dispatch(message) {
     return { tabId: id, active: true, window: state };
   }
   if (op === 'click') {
-    let { selector, text } = message;
+    let { selector, text, frame } = message;
     if (selector?.startsWith('text=')) { text = selector.slice(5).trim(); selector = undefined; }
     if (typeof selector !== 'string' && typeof text !== 'string') throw Error('Expected selector or text');
-    return clickAndSettle(id, { selector, text });
+    return clickAndSettle(id, { selector, text, frame });
   }
   // EVAL-BEGIN (stripped from the build when LMBRIDGE_EVAL=0, e.g. relay / store builds)
   if (op === 'eval') {
@@ -353,7 +366,8 @@ async function dispatch(message) {
     if (!http((await webTab(id)).url)) throw Error('Expected an HTTP(S) tab');
     const { op: _o, tabId: _t, ...options } = message;
     // ISOLATED world (the default): the page cannot tamper with our helpers, and store review is simpler. Only `eval` uses MAIN.
-    const run = () => api.scripting.executeScript({ target: { tabId: id }, args: [op, options], func: act, injectImmediately: true });
+    const { frame: wanted, ...rest } = options;
+    const run = async () => api.scripting.executeScript({ target: await frameTarget(id, wanted), args: [op, rest], func: act, injectImmediately: true });
     let frames;
     for (let attempt = 1; ; attempt++) {
       try { frames = await run(); break; }
