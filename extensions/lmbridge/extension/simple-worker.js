@@ -24,10 +24,13 @@ async function pageOperation(operation, options) {
     rel: a.getAttribute('rel') ?? '', eligible: a.origin === location.origin,
   }));
   if (operation === 'click') {
+    const labelOf = el => (el.innerText || el.value || el.textContent || '').trim();
+    const candidates = options.selector ? [] : [...document.querySelectorAll('a, button, input, [role="button"], [role="link"]')];
+    // by label: the exact one, else the only one that contains the text (a person says "Open the inner page" for a longer label)
+    const partial = candidates.filter(el => labelOf(el).includes(options.text));
     const target = options.selector ? document.querySelector(options.selector)
-      : [...document.querySelectorAll('a, button, input, [role="button"], [role="link"]')]
-        .find(el => (el.innerText || el.value || el.textContent || '').trim() === options.text);
-    if (!target) throw Error('Click target not found');
+      : candidates.find(el => labelOf(el) === options.text) ?? (partial.length === 1 ? partial[0] : null);
+    if (!target) return { __error: (partial.length > 1 ? partial.length + ' elements contain the text ' : 'No element to click for ') + JSON.stringify(options.selector ?? options.text) };
     const box = target.getBoundingClientRect();
     const at = { bubbles: true, cancelable: true, view: window, button: 0,
       clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
@@ -82,6 +85,7 @@ async function read(id, op, options = {}) {
   const { frame: wanted, ...rest } = options;
   const [frame] = await api.scripting.executeScript({ target: await frameTarget(id, wanted), injectImmediately: true, func: pageOperation, args: [op, rest] });
   if (!frame?.result) throw Error(frame?.error?.message ?? 'Page did not return data');
+  if (frame.result.__error) throw Error(frame.result.__error);
   const result = frame.result;
   if (op !== 'html') return result;
   const status = responses.get(id);
