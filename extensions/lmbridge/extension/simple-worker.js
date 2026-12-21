@@ -69,14 +69,27 @@ async function webTab(id) {
 }
 
 
+// The frames of a tab (not the page itself): each one's current URL and what its <iframe> says (src, id, name, title; readable when it is
+// same-origin with its parent). A page may rewrite a frame's URL (history.replaceState), so the URL alone is not always the src.
+async function listFrames(id) {
+  const found = await api.scripting.executeScript({ target: { tabId: id, allFrames: true }, injectImmediately: true, func: () => {
+    let owner = [];
+    try { const e = window.frameElement; if (e) owner = [e.getAttribute('src'), e.id, e.getAttribute('name'), e.title]; } catch (error) { /* cross-origin parent */ }
+    return { href: location.href, owner: owner.filter(Boolean) };
+  } });
+  return found.filter(item => item.frameId !== 0 && item.result && typeof item.result.href === 'string')
+    .map(item => ({ frameId: item.frameId, url: item.result.href, owner: item.result.owner }));
+}
+const describeFrame = item => item.url + (item.owner.length ? ' [' + item.owner.join(' | ') + ']' : '');
+
 // Work inside an iframe: `frame` is part of the frame's URL (or "top" for the page itself). Frames of other sites are fine: the extension has
-// host access to every http(s) site, so no cross-site rule stops it. The frame is found by asking every frame of the tab for its URL.
+// host access to every http(s) site, so no cross-site rule stops it. The frame is found by asking every frame of the tab for its URL and its <iframe>'s src, id, name and title.
 async function frameTarget(id, frame) {
   if (frame === undefined || frame === null || frame === '' || frame === 'top') return { tabId: id };
   if (typeof frame !== 'string') throw Error('Expected frame as part of the frame URL');
-  const found = await api.scripting.executeScript({ target: { tabId: id, allFrames: true }, injectImmediately: true, func: () => location.href });
-  const hit = found.find(item => item.frameId !== 0 && typeof item.result === 'string' && item.result.includes(frame));
-  if (!hit) throw Error('No frame has "' + frame + '" in its URL (frames: ' + found.filter(item => item.frameId !== 0).map(item => item.result).join(', ') + ')');
+  const frames = await listFrames(id);
+  const hit = frames.find(item => item.url.includes(frame) || item.owner.some(value => value.includes(frame)));
+  if (!hit) throw Error('No frame has "' + frame + '" in its URL, src, id, name or title (frames: ' + frames.map(describeFrame).join(', ') + ')');
   return { tabId: id, frameIds: [hit.frameId] };
 }
 
@@ -336,6 +349,8 @@ async function dispatch(message) {
     return read(id, 'html', { waitFor, settleMs });
   }
   if (op === 'links') return read(id, 'links');
+  // frames: what `frame` can name (a part of any of these), for a page whose frames are not obvious.
+  if (op === 'frames') { if (!http((await webTab(id)).url)) throw Error('This operation requires an HTTP(S) tab'); return { tabId: id, frames: await listFrames(id) }; }
   // show: make the tab the one on screen in its window (a page that is out of sight may not draw, or act on a click).
   // maximize: the same, with the window maximized. Both are only ever done when asked for.
   if (op === 'show' || op === 'maximize') {

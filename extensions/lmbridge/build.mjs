@@ -33,7 +33,7 @@ const files = await Promise.all(names.map(async name => {
 const common = {
   manifest_version: 3, incognito: 'not_allowed',
   name: 'LM Bridge',
-  version: '0.3.8', icons,
+  version: '0.3.9', icons,
   description: 'Share a tab you choose with a client on your Linux computer. Requires the LM Bridge companion host.',
   permissions: strict ? ['activeTab', 'scripting', 'nativeMessaging', 'webNavigation', 'declarativeNetRequest']
     : ['tabs', 'scripting', 'nativeMessaging', 'webRequest', 'storage'],

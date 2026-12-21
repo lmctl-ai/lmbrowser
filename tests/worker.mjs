@@ -13,7 +13,7 @@ globalThis.chrome = {
   windows: { get: async () => ({ id: 1, state: winState }), update: async (_id, o) => { winState = o.state; return { id: 1, state: winState }; } },
   tabs: { update: async (_id, o) => { shown.push(o); return { ...tab, windowId: 1 }; }, onRemoved: ev(), get: async () => ({ ...tab }), onUpdated: { addListener: f => listeners.updated.add(f), removeListener: f => listeners.updated.delete(f) } },
   scripting: { executeScript: async ({ args, target }) => {
-    if (target.allFrames) return [{ frameId: 0, result: 'https://a.test/' }, { frameId: 5, result: 'https://other.test/lesson?x=1' }];
+    if (target.allFrames) return [{ frameId: 0, result: { href: 'https://a.test/', owner: [] } }, { frameId: 5, result: { href: 'https://other.test/lesson?x=1', owner: [] } }, { frameId: 9, result: { href: 'https://a.test/', owner: ['https://a.test/plugins/maui/index.html', 'sandbox-maui-container', 'Content body'] } }];
     if (target.frameIds) targets.push(target.frameIds[0]);
     if (args[0] === 'click') { if (mode === 'navigates') { setTimeout(leaves, 50); setTimeout(() => emit({ status: 'loading' }), 1500); setTimeout(() => { tab.url = 'https://b.test/'; tab.title = 'B'; emit({ status: 'complete' }); }, 1700); } return [{ result: { url: 'https://a.test/' } }]; }
     if (frameErrors++ === 0) throw Error('Frame with ID 0 was removed.');
@@ -33,6 +33,10 @@ r = await ask({ op: 'show', tabId: 7 }); assert.equal(r.window, 'maximized');   
 // An iframe of another site: found by part of its URL, then every operation runs in that frame only.
 frameErrors = 1; r = await ask({ op: 'text', tabId: 7, selector: 'body', frame: 'other.test/lesson' }); assert.equal(r.ok, true); assert.deepEqual(targets, [5]);
 r = await ask({ op: 'click', tabId: 7, selector: 'button', frame: 'lesson' }); assert.deepEqual(targets, [5, 5]);
+r = await ask({ op: 'frames', tabId: 7 }); assert.deepEqual(r.frames.map(f => f.frameId), [5, 9]); assert.deepEqual(r.frames[1].owner, ['https://a.test/plugins/maui/index.html', 'sandbox-maui-container', 'Content body']);
+// A page rewrote this frame's URL to the parent's: it is still found by its <iframe> src, id or title.
+for (const part of ['plugins/maui', 'sandbox-maui-container', 'Content body']) { targets.length = 0; frameErrors = 1; r = await ask({ op: 'text', tabId: 7, selector: 'body', frame: part }); assert.equal(r.ok, true); assert.deepEqual(targets, [9]); }
+targets.splice(0, targets.length, 5, 5);
 r = await ask({ op: 'text', tabId: 7, selector: 'body', frame: 'nowhere.test' }); assert.equal(r.ok, false); assert.match(r.error, /No frame has "nowhere.test".*other.test/);
 frameErrors = 1; r = await ask({ op: 'text', tabId: 7, selector: 'body' }); assert.deepEqual(targets, [5, 5]);   // no frame option: the page itself
 // Firefox: a tab that has just started to navigate is briefly "loading" with no web address.
